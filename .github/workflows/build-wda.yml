@@ -1,0 +1,56 @@
+name: Build WDA IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      wda_ref:
+        description: "Ветка или тег appium/WebDriverAgent (по умолчанию master)"
+        required: false
+        default: "master"
+
+jobs:
+  build-wda:
+    runs-on: macos-15
+
+    steps:
+      - name: Clone appium/WebDriverAgent
+        run: |
+          git clone --depth 1 --branch "${{ inputs.wda_ref || 'master' }}" https://github.com/appium/WebDriverAgent.git wda
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+
+      - name: Build WebDriverAgentRunner (unsigned, iphoneos)
+        working-directory: wda
+        run: |
+          xcodebuild build-for-testing \
+            -project WebDriverAgent.xcodeproj \
+            -scheme WebDriverAgentRunner \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: Package WDA.ipa
+        run: |
+          mkdir -p out/Payload
+          APP_PATH=$(find wda/build/Build/Products -maxdepth 2 -name "WebDriverAgentRunner-Runner.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: WebDriverAgentRunner-Runner.app not found"
+            find wda/build/Build/Products -maxdepth 3
+            exit 1
+          fi
+          echo "Found app: $APP_PATH"
+          cp -R "$APP_PATH" out/Payload/
+          cd out
+          zip -r ../WDA.ipa Payload
+
+      - name: Upload WDA.ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WDA-ipa
+          path: WDA.ipa
+          retention-days: 14
